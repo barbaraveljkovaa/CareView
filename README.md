@@ -1,4 +1,4 @@
-# neo4jchartR
+# CarewView
 
 Python project that connects to your Neo4j instance **BarbaraTest** and performs CRUD operations and graph traversal on a healthcare model.
 
