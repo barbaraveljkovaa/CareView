@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """Turn OpenStreetMap XML extracts into the compact map.json the game loads.
 
-usage: python3 -I build_map.py map.json extract1.osm [extract2.osm ...]
+usage: python3 -I build_map.py out.json SOUTH WEST NORTH EAST extract1.osm [extract2.osm ...]
 Map data (c) OpenStreetMap contributors, ODbL.
 """
 import json, math, re, sys
 import xml.etree.ElementTree as ET
 
-S, W, N, E = 41.9900, 21.4200, 42.0030, 21.4420
+S, W, N, E = map(float, sys.argv[2:6])
 LAT0, LON0 = (S + N) / 2, (W + E) / 2
 KX, KZ = 111320 * math.cos(math.radians(LAT0)), 110950
 PAD = 60
@@ -17,7 +17,7 @@ DRIVE |= {c + "_link" for c in ("motorway", "trunk", "primary", "secondary", "te
 PATHS = {"footway", "pedestrian", "path", "steps", "cycleway"}
 GREEN = {"park", "garden", "grass", "forest", "meadow", "village_green", "recreation_ground", "flowerbed", "wood", "scrub", "grassland"}
 
-out_file, inputs = sys.argv[1], sys.argv[2:]
+out_file, inputs = sys.argv[1], sys.argv[6:]
 nodes, ways, rels = {}, {}, {}
 for f in inputs:
     for el in ET.parse(f).getroot():
@@ -106,13 +106,16 @@ def num(v):
     return float(m.group(1)) if m else 0
 
 
+cams, bus, shops = [], [], []
 idx, gnodes, roads, paths, areas, builds, trees = {}, [], [], [], [], [], []
 
 
 def gnode(n):
     if n not in idx:
         x, z, t = nodes[n]
-        h, f = t.get("highway"), 0
+        h, f = t.get("highway", ""), 0
+        if h.startswith("traffic_signals"):
+            h = "traffic_signals"
         if h == "traffic_signals" or t.get("crossing") == "traffic_signals":
             f |= 1 if h == "traffic_signals" else 16
         if h == "crossing" or "crossing" in t and t["crossing"] != "no":
@@ -122,6 +125,26 @@ def gnode(n):
         idx[n] = len(gnodes)
         gnodes.append([r1(x), r1(z), f, d])
     return idx[n]
+
+
+def parking(t, side):
+    """0 none or unknown-no, 1 parallel, 2 perpendicular/diagonal, -1 not tagged"""
+    for s in (side, "both"):
+        v = t.get("parking:" + s) or t.get("parking:lane:" + s)
+        if v:
+            if v in ("no", "separate", "no_stopping", "no_parking"):
+                return 0
+            o = t.get("parking:%s:orientation" % s, v)
+            return 2 if o in ("perpendicular", "diagonal") else 1
+    return -1
+
+
+def shop_kind(t):
+    a, s = t.get("amenity"), t.get("shop")
+    k = {"cafe": "КАФЕ", "bar": "БАР", "pub": "ПАБ", "restaurant": "РЕСТОРАН", "fast_food": "БРЗА ХРАНА", "pharmacy": "АПТЕКА",
+         "bank": "БАНКА", "dentist": "СТОМАТОЛОГ"}.get(a)
+    return k or {"bakery": "ПЕКАРА", "supermarket": "МАРКЕТ", "convenience": "МАРКЕТ", "hairdresser": "ФРИЗЕР", "beauty": "УБАВИНА",
+                 "clothes": "БУТИК", "books": "КНИЖАРА", "optician": "ОПТИКА", "florist": "ЦВЕЌАРА", "kiosk": "КИОСК"}.get(s) or ("ПРОДАВНИЦА" if s and s != "vacant" else None)
 
 
 def building(refs, t):
@@ -163,7 +186,9 @@ for wid, (refs, t) in ways.items():
             one = 1
         for run in runs(refs):
             roads.append({"w": int(wid), "n": t.get("name", ""), "c": c, "o": one, "l": int(num(t.get("lanes"))),
-                          "s": int(num(t.get("maxspeed"))), "b": int("bridge" in t),
+                          "s": int(num(t.get("maxspeed"))), "b": int("bridge" in t), "j": int(t.get("junction") == "roundabout"),
+                          "pk": [parking(t, "left"), parking(t, "right")],
+                          "tl": [t.get("turn:lanes:forward") or t.get("turn:lanes", "") if one >= 0 else "", t.get("turn:lanes:backward") or (t.get("turn:lanes", "") if one < 0 else "")],
                           "p": [gnode(n) for n in run]})
     elif "building" in t and closed:
         building(refs, t)
@@ -184,7 +209,7 @@ for mem, t in rels.values():
             for v in g("via", "node"):
                 for b in g("to", "way"):
                     if v in idx:
-                        restr.append([int(a), idx[v], int(b), int(t["restriction"].startswith("only"))])
+                        restr.append([int(a), idx[v], int(b), int(t["restriction"].startswith("only")), t["restriction"]])
     elif t.get("type") == "multipolygon":
         for ring in rings(mem):
             if "building" in t:
@@ -198,9 +223,16 @@ for mem, t in rels.values():
 for n, (x, z, t) in nodes.items():
     if t.get("natural") == "tree" and inside(n):
         trees += [r1(x), r1(z)]
+    if inside(n):
+        if "speed_camera" in t.get("highway", ""):
+            cams.append([r1(x), r1(z), {"forward": 1, "backward": -1}.get(t.get("direction"), 0)])
+        if t.get("highway") == "bus_stop":
+            bus.append([r1(x), r1(z)])
+        if shop_kind(t):
+            shops.append([r1(x), r1(z), shop_kind(t)])
 
 data = {"bounds": [r1(X1), r1(Z1), r1(X2), r1(Z2)], "nodes": gnodes, "roads": roads, "restr": restr,
-        "paths": paths, "areas": areas, "builds": builds, "trees": trees}
+        "paths": paths, "areas": areas, "builds": builds, "trees": trees, "cams": cams, "bus": bus, "shops": shops}
 with open(out_file, "w", encoding="utf-8") as f:
     f.write("{\n" + ",\n".join(json.dumps(k) + ":" + json.dumps(v, ensure_ascii=False, separators=(",", ":")) for k, v in data.items()) + "\n}\n")
 print({k: len(v) for k, v in data.items()}, "signals", sum(n[2] & 1 for n in gnodes),
