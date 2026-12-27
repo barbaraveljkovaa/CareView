@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="mk"><head><meta charset="utf-8">
+<title>Положи во Скопје</title>
+<meta name="claude:search" content="3D driving test game in Macedonian, set on the real street map of central Skopje. The player drives a driving-school car along an examiner's route, obeying speed limits, traffic lights, signs, pedestrians and Safe City cameras, then gets a pass or fail sheet. Daylight city with extruded buildings, blue road-sign panels and a navigation mini-map. Also: driving simulator, возачки испит, полагање, автошкола, Безбеден град.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fira+Sans+Condensed:wght@500;700;800&family=Fira+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="style.css"></head>
+<body>
+<canvas id="view" aria-label="Поглед на патот"></canvas>
+<div id="flash"></div>
+
+<section id="hud" hidden>
+  <div id="nav"><svg id="arrow" viewBox="0 0 48 48" aria-hidden="true"><path/></svg><div><b id="dist"></b><span id="say"></span></div></div>
+  <div id="toasts" role="status"></div>
+  <div id="right">
+    <canvas id="mini" width="400" height="400" aria-label="Мапа"></canvas>
+    <a id="osm" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
+    <div id="score"><span>Казнени поени</span><b id="pts">0</b></div>
+  </div>
+  <div id="dash">
+    <div id="limit">50</div>
+    <div id="speed"><b id="kmh">0</b><span>km/h</span></div>
+    <div id="where"><b id="street"></b><span id="left"></span></div>
+    <button id="bL" aria-label="Лев трепкач" title="Лев трепкач (Q)"><svg viewBox="0 0 24 24"><path d="M11 4 3 12l8 8v-5h10V9H11z"/></svg></button>
+    <button id="bR" aria-label="Десен трепкач" title="Десен трепкач (E)"><svg viewBox="0 0 24 24"><path d="m13 4 8 8-8 8v-5H3V9h10z"/></svg></button>
+    <button id="bBelt" title="Појас (B)">Појас</button>
+    <button id="bLight" title="Светла (L)">Светла</button>
+    <button id="bCam" title="Камера (C)">Поглед</button>
+    <button id="bPause" title="Пауза (Esc)">Пауза</button>
+  </div>
+  <div id="touch">
+    <div><button data-k="left" aria-label="Лево"><svg viewBox="0 0 24 24"><path d="m15 4-8 8 8 8z"/></svg></button><button data-k="right" aria-label="Десно"><svg viewBox="0 0 24 24"><path d="m9 4 8 8-8 8z"/></svg></button></div>
+    <div><button data-k="down">Кочи</button><button data-k="up">Гас</button></div>
+  </div>
+</section>
+
+<section id="menu" class="sheet">
+  <div class="card">
+    <h1>Положи во Скопје</h1>
+    <p id="intro">Практичен испит низ центарот, по вистинските улици. Слушај го испитувачот, внимавај на знаците, а камерите на Безбеден град гледаат.</p>
+    <p id="load" role="status">Се вчитува мапата…</p>
+    <div class="row"><button id="goExam" class="main" disabled>Почни испит</button><button id="goFree" disabled>Вежбај без паѓање</button></div>
+    <details><summary>Команди и бодување</summary>
+      <dl>
+        <dt>Гас и кочница</dt><dd><kbd>↑</kbd> <kbd>↓</kbd> или <kbd>W</kbd> <kbd>S</kbd>. Кога стоиш, <kbd>↓</kbd> оди назад.</dd>
+        <dt>Волан</dt><dd><kbd>←</kbd> <kbd>→</kbd> или <kbd>A</kbd> <kbd>D</kbd></dd>
+        <dt>Трепкачи</dt><dd><kbd>Q</kbd> лево, <kbd>E</kbd> десно</dd>
+        <dt>Појас и светла</dt><dd><kbd>B</kbd> и <kbd>L</kbd>, пред да тргнеш</dd>
+        <dt>Поглед</dt><dd><kbd>C</kbd></dd>
+        <dt>Врати ме на патот</dt><dd><kbd>R</kbd></dd>
+      </dl>
+      <p>Паѓаш со 15 казнени поени. Црвено светло или судир го прекинува испитот веднаш. Бодувањето, распоредот на камерите и дел од знаците се правила на играта, не официјални на МВР. Каде што мапата нема ограничување, важи 50 km/h.</p>
+    </details>
+  </div>
+</section>
+
+<section id="end" class="sheet" hidden>
+  <div class="card">
+    <h1 id="verdict"></h1><p id="why"></p>
+    <canvas id="recap" aria-label="Мапа на рутата со грешките"></canvas>
+    <ul id="errs"></ul>
+    <div class="row"><button id="again" class="main">Нова рута</button><button id="same">Повтори ја истата</button><button id="home">Мени</button></div>
+  </div>
+</section>
+
+<section id="pause" class="sheet" hidden><div class="card"><h1>Пауза</h1>
+  <div class="row"><button id="resume" class="main">Продолжи</button><button id="reset">Врати ме на патот</button><button id="quit">Прекини</button></div></div></section>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="roads.js"></script>
+<script src="world.js"></script>
+<script src="game.js"></script>
+</body></html>
