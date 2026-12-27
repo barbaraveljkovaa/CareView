@@ -39,12 +39,24 @@ function drawSheet() {
   for (const p of world.polys) fill(p, '#dcd8d0'); const rs = [...st.roads].sort((a, b) => a.rank - b.rank), P = r => r.p.map(i => [st.nodes[i].x, st.nodes[i].z]);
   for (const r of rs) line(P(r), r.width + 4, r.rank >= 2.5 ? '#e0b64f' : '#c9c7c2'); for (const r of rs) line(P(r), r.width + 1.5, r.rank >= 2.5 ? '#ffe08a' : '#fff'); sheet = c;
 }
-function drawMap(cv, cx, cz, rot, scale, whole) {
+// street names along the streets, turned so that they can be read
+let tags = [];
+function tagStreets() {
+  tags = []; for (const s of [...st.segs].sort((a, b) => b.e.len - a.e.len)) { const e = s.e, r = s.r; if (!r.n || r.rank <= 0 || e.len < 14) continue; const A = st.nodes[e.a], x = A.x + e.dx * e.len / 2, z = A.z + e.dz * e.len / 2; if (!tags.some(t => t.n === r.n && Math.hypot(t.x - x, t.z - z) < 170)) tags.push({x, z, a: Math.atan2(e.dz, e.dx), n: r.n, k: r.rank}); } tags.sort((a, b) => b.k - a.k);
+}
+function labels(g, cx, cz, rot, scale, px, R, places) {
+  g.save(); g.font = `600 ${px / scale}px "Fira Sans Condensed","Arial Narrow",Arial`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round'; const put = [];
+  for (const t of tags) { if (Math.hypot(t.x - cx, t.z - cz) > R) continue; const w = g.measureText(t.n).width / 2 + 3 / scale; if (put.some(q => Math.abs(q.x - t.x) < (q.w + w) * .8 && Math.abs(q.z - t.z) < (q.w + w) * .45)) continue; put.push({x: t.x, z: t.z, w}); let a = t.a; if (Math.cos(a + rot) < 0) a += Math.PI; g.save(); g.translate(t.x, t.z); g.rotate(a); g.lineWidth = px * .28 / scale; g.strokeStyle = '#fff'; g.strokeText(t.n, 0, 0); g.fillStyle = '#26323c'; g.fillText(t.n, 0, 0); g.restore(); }
+  if (places) { g.font = `500 ${px * .8 / scale}px "Fira Sans Condensed","Arial Narrow",Arial`; for (const [x, z, n] of map.shops) { if (Math.hypot(x - cx, z - cz) > R || n === n.toUpperCase()) continue; const w = g.measureText(n).width / 2 + 2 / scale; if (put.some(q => Math.abs(q.x - x) < (q.w + w) * .9 && Math.abs(q.z - z) < px * 1.5 / scale)) continue; put.push({x, z, w}); g.lineWidth = px * .22 / scale; g.strokeStyle = '#fff'; g.strokeText(n, x, z); g.fillStyle = '#8a3b12'; g.fillText(n, x, z); } }
+  g.restore();
+}
+function drawMap(cv, cx, cz, rot, scale, whole, spot) {
   const g = cv.getContext('2d'), w = cv.width, h = cv.height, [x1, z1] = map.bounds, N = st.nodes; g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = '#f1f0ec'; g.fillRect(0, 0, w, h);
   g.translate(w / 2, whole ? h / 2 : h * .62); g.rotate(rot); g.scale(scale, scale); g.translate(-cx, -cz); g.drawImage(sheet, x1 - PADM, z1 - PADM, sheet.width / MS, sheet.height / MS); g.lineJoin = g.lineCap = 'round';
-  g.beginPath(); if (whole) path.edges.forEach((e, i) => { if (!i) g.moveTo(N[e.a].x, N[e.a].z); g.lineTo(N[e.b].x, N[e.b].z); }); else { const p = path.at(routeS); g.moveTo(p.cx, p.cz); for (let i = path.idx(routeS); i < path.edges.length; i++) { const b = N[path.edges[i].b]; g.lineTo(b.x, b.z); } } g.lineWidth = (whole ? 7 : 11) / scale; g.strokeStyle = '#1a62e0'; g.stroke();
-  const dot = (x, z, r, c) => { g.beginPath(); g.arc(x, z, r / scale, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = 3 / scale; g.strokeStyle = '#fff'; g.stroke(); }, f = path.at(path.end); dot(f.cx, f.cz, 9, '#0c7a3e');
-  if (whole) errs.forEach(e => dot(e.x, e.z, 8, e.cam ? '#10202e' : '#d0202b')); else { world.cams.forEach(q => dot(q.x, q.z, 7, '#10202e')); g.translate(car.x, car.z); g.rotate(-rot); g.scale(1 / scale, 1 / scale); g.beginPath(); g.moveTo(0, -20); g.lineTo(14, 16); g.lineTo(0, 8); g.lineTo(-14, 16); g.closePath(); g.fillStyle = '#d0202b'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); }
+  g.beginPath(); if (spot) g.moveTo(cx, cz); else if (whole) path.edges.forEach((e, i) => { if (!i) g.moveTo(N[e.a].x, N[e.a].z); g.lineTo(N[e.b].x, N[e.b].z); }); else { const p = path.at(routeS); g.moveTo(p.cx, p.cz); for (let i = path.idx(routeS); i < path.edges.length; i++) { const b = N[path.edges[i].b]; g.lineTo(b.x, b.z); } } g.lineWidth = (whole ? 7 : 11) / scale; g.strokeStyle = '#1a62e0'; g.stroke();
+  labels(g, cx, cz, rot, scale, whole ? 24 : 25, Math.hypot(w, h) * .6 / scale, spot);
+  const dot = (x, z, r, c) => { g.beginPath(); g.arc(x, z, r / scale, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = 3 / scale; g.strokeStyle = '#fff'; g.stroke(); }, f = path.at(path.end); if (!spot) dot(f.cx, f.cz, 9, '#0c7a3e');
+  if (whole && !spot) errs.forEach(e => dot(e.x, e.z, 8, e.cam ? '#10202e' : '#d0202b')); else { world.cams.forEach(q => dot(q.x, q.z, 7, '#10202e')); g.translate(car.x, car.z); g.rotate(-rot); g.scale(1 / scale, 1 / scale); g.beginPath(); g.moveTo(0, -20); g.lineTo(14, 16); g.lineTo(0, 8); g.lineTo(-14, 16); g.closePath(); g.fillStyle = '#d0202b'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); }
 }
 
 // ---- messages and penalties. In an exam the mistakes are only written down ----
@@ -76,8 +88,9 @@ function setTime(v) {
   sky.set(Daylight.sunAt(now, hour0), world); const n = sky.night > .3; beam.userData.n = n; Models.night = n;
 }
 const maxCars = () => Math.round((coarse ? 24 : 44) * busy);
-function start(isExam, keep) { audio(); exam = isExam; path = keep && firstRoute || st.examRoute(); firstRoute = path; begin(); }
-function begin() {
+function start(isExam, keep) { audio(); exam = isExam; path = keep && firstRoute || st.examRoute($('from').value); firstRoute = path; begin(); }
+let newPlate = false;
+function begin() { newPlate = true;
   points = camHits = runTime = 0; errs = []; cool = {}; overT = wrongT = leftT = offT = lostT = crashT = parkT = 0; routeS = Math.min(6, path.edges[0].len / 2); freshMarks(); peds = []; walkers = [];
   D.reset(); D.mode = $('opts').elements.gear.value; place(routeS); Object.assign(car, {belt: false, light: false, ind: 0}); matched = st.near(car.x, car.z, Math.sin(car.a), Math.cos(car.a), path.set); setTime($('opts').elements.hour.value);
   ais.forEach(a => scene.remove(a.m)); ais = []; furnish(); for (let i = 0; i < maxCars(); i++) spawn(32); for (let i = 0; i < 6000 && walkers.length < Math.round(70 * busy); i++) stroll(8);
@@ -213,6 +226,7 @@ function step(dt) { clock += dt; if (mode === 'drive') { runTime += dt; drive(dt
 function loop(t) {
   requestAnimationFrame(loop); if (mode === 'load') return; pace(t - last); const dt = Math.min(.1, (t - last) / 1000 || 0); last = t; frame++; if (mode !== 'pause' && !window.__hold) { const n = Math.ceil(dt / .034) || 1; for (let i = 0; i < n; i++) step(dt / n); }
   world.tick(clock); view(dt); if (frame % 15 === 1) world.cull(cam.position.x, cam.position.z); routeLine.visible = !exam && mode === 'drive'; R.shadowMap.needsUpdate = frame % (coarse || level > 2 ? 2 : 1) === 0; const inside = camMode === 0 && mode !== 'menu'; if (inside) { if (frame % 2 === 0) dials(); mirrors(frame); } R.render(scene, cam);
+  if (mode === 'drive' && (frame % 12 === 0 || newPlate)) { newPlate = false; const [a, b] = path.where(routeS); if ($('street').textContent !== a) $('street').textContent = a; const q = b ? 'Следна: ' + b : ''; if ($('cross').textContent !== q) $('cross').textContent = q; }
   if (mode === 'drive' && !exam && frame % 3 === 0) drawMap($('mini'), car.x, car.z, car.a - Math.PI, 1.7);
   if (eng) { const f = D.rpm / 60 * 2, on = mode === 'drive' && D.on; for (const [o, k] of eng.o) o.frequency.setTargetAtTime(Math.max(12, f * k), ac.currentTime, .03); eng.f.frequency.setTargetAtTime(160 + D.rpm * .09 + D.thr * 260, ac.currentTime, .05); eng.g.gain.setTargetAtTime(on ? .035 + D.thr * .035 : 0, ac.currentTime, .06); }
 }
@@ -224,7 +238,7 @@ function buttons() { for (const [b, v] of [['bEng', D.on], ['bBelt', car.belt], 
 function gearPad() { const G = D.mode === 'auto' ? [[-1, 'R'], [0, 'N'], [1, 'D']] : [[-1, 'R'], [0, 'N'], [1, '1'], [2, '2'], [3, '3'], [4, '4'], [5, '5']]; if ($('gears').dataset.m !== D.mode) { $('gears').dataset.m = D.mode; $('gears').replaceChildren(...G.map(([g, t]) => { const b = document.createElement('button'); b.textContent = t; b.dataset.g = g; b.id = 'gear' + g; b.onclick = () => { shift(g); b.blur(); }; return b; })); } const cur = D.mode === 'auto' ? Math.sign(D.gear) : D.gear; for (const b of $('gears').children) b.classList.toggle('on', +b.dataset.g === cur); }
 function shift(g) { if (D.mode === 'auto' && g > 1) return; if (D.mode === 'auto' && g === 1 && D.gear > 0) return; if (!D.select(g, keys.clutch)) { beep(95, .35, .12); if (g === -1 && D.v > 1.5) { if (!exam) toast('Прво застани', 'Рикверц оди само во место.'); } else { fault('grind', 'Менување брзина без куплунг', 1, {cool: 3}); if (!exam) toast('Притисни куплунг', coarse ? 'Држи го копчето Куплунг.' : 'Држи Shift додека менуваш.'); } } else beep(150, .04, .05); gearPad(); }
 function ignite() { const r = D.start(keys.clutch); if (r === 'jump') fault('jump', 'Палење во брзина без куплунг', 2, {cool: 3}); else beep(D.on ? 120 : 80, .25, .08); buttons(); gearPad(); }
-const pause = () => { if (mode === 'drive') { mode = 'pause'; $('pause').hidden = false; $('resume').focus(); } else if (mode === 'pause') { mode = 'drive'; $('pause').hidden = true; } for (const k in keys) keys[k] = false; };
+const pause = () => { if (mode === 'drive') { mode = 'pause'; $('pause').hidden = false; const c = $('spot'); c.width = c.clientWidth * 2; c.height = c.clientHeight * 2; drawMap(c, car.x, car.z, 0, 1.9, true, true); { const g = c.getContext('2d'); g.setTransform(1, 0, 0, 1, c.width / 2, c.height / 2); g.rotate(Math.PI - car.a); g.beginPath(); g.moveTo(0, -24); g.lineTo(17, 19); g.lineTo(0, 9); g.lineTo(-17, 19); g.closePath(); g.fillStyle = '#d0202b'; g.fill(); g.lineWidth = 4; g.strokeStyle = '#fff'; g.stroke(); } $('resume').focus(); } else if (mode === 'pause') { mode = 'drive'; $('pause').hidden = true; } for (const k in keys) keys[k] = false; };
 const ACT = {KeyQ: () => indicate(1), KeyE: () => indicate(-1), KeyB: () => { car.belt = !car.belt; beep(500, .05); buttons(); }, KeyL: () => { car.light = !car.light; beep(500, .05); buttons(); }, KeyI: ignite, Space: () => { D.hand = !D.hand; beep(260, .06); buttons(); }, KeyC: () => { camMode = (camMode + 1) % (exam ? 2 : 3); camSnap = true; }, KeyT: () => say(lastSaid), KeyR: () => shift(-1), Digit0: () => shift(0), KeyN: () => shift(0)}; for (let g = 1; g < 6; g++) ACT['Digit' + g] = ACT['Numpad' + g] = () => shift(g); ACT.Numpad0 = ACT.Digit0;
 addEventListener('keydown', e => { if (e.code === 'Escape') return pause(); if (mode !== 'drive' || e.ctrlKey || e.metaKey) return; if (KEY[e.code]) { keys[KEY[e.code]] = true; e.preventDefault(); } else if (ACT[e.code]) { e.preventDefault(); if (!e.repeat) ACT[e.code](); } });
 addEventListener('keyup', e => { if (KEY[e.code]) keys[KEY[e.code]] = false; }); addEventListener('blur', () => { for (const k in keys) keys[k] = false; if (mode === 'drive' && !window.__test) pause(); });
@@ -242,11 +256,11 @@ async function load(name) {
   try {
     const res = await fetch(`maps/${name}.json`); if (!res.ok) throw new Error(res.status); const rd = res.body.getReader(), parts = []; let n = 0; for (;;) { const {done: d, value} = await rd.read(); if (d) break; parts.push(value); n += value.length; if (id === job) $('load').textContent = `Се вчитува мапата… ${Math.round(n / 1024)} KB`; }
     const data = JSON.parse(await new Blob(parts).text()); if (id !== job) return; $('load').textContent = 'Се гради населбата…'; await new Promise(r => setTimeout(r, 40)); if (id !== job) return; mode = 'load'; firstRoute = null; ais.forEach(a => scene.remove(a.m)); ais = []; crowd.draw([]);
-    if (world) { scene.remove(world.scene); world.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.dispose) o.dispose(); }); } map = data; st = new Streets(map); world = new World(map, st); scene.add(world.scene); drawSheet(); area = name;
+    if (world) { scene.remove(world.scene); world.scene.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.dispose) o.dispose(); }); } map = data; st = new Streets(map); world = new World(map, st); scene.add(world.scene); drawSheet(); tagStreets(); area = name; $('from').replaceChildren(new Option('Комисијата избира', ''), ...st.starts().map(n => new Option(n, n)));
     flagS = st.clusters.length ? (c => [c.x, c.z])(st.clusters.reduce((a, b) => Math.hypot(a.x, a.z) < Math.hypot(b.x, b.z) ? a : b)) : [0, 0]; menu(); $('load').hidden = true; $('goExam').disabled = $('goFree').disabled = false;
   } catch (e) { if (id === job) $('load').textContent = 'Мапата не се вчита. Освежи ја страницата.'; console.error(e); }
 }
-$('opts').addEventListener('change', e => { keep(); if (e.target.name === 'area') load(e.target.value); if (e.target.name === 'hour' && world) setTime(e.target.value); }); $('opts').addEventListener('submit', e => e.preventDefault());
+$('opts').addEventListener('change', e => { keep(); if (e.target.name === 'area') load(e.target.value); if (e.target.name === 'hour' && world) setTime(e.target.value); if (e.target.name === 'from' && e.target.value) { const t = tags.find(t => t.n === e.target.value); if (t) flagS = [t.x, t.z]; } }); $('opts').addEventListener('submit', e => e.preventDefault());
 (async () => {
   try { const s = JSON.parse(localStorage.getItem('polozi') || '{}'); for (const k of ['area', 'hour', 'gear']) { const i = [...$('opts').elements[k]].find(q => q.value === s[k]); if (i) i.checked = true; } } catch (e) { /* defaults */ }
   try { Object.assign(LINES, await (await fetch('voice.json')).json()); } catch (e) { console.error(e); }

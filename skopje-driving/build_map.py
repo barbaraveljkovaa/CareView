@@ -106,7 +106,7 @@ def num(v):
     return float(m.group(1)) if m else 0
 
 
-cams, bus, shops = [], [], []
+cams, bus, shops, stat = [], [], [], []
 idx, gnodes, roads, paths, areas, builds, trees = {}, [], [], [], [], [], []
 
 
@@ -147,6 +147,43 @@ def shop_kind(t):
                  "clothes": "БУТИК", "books": "КНИЖАРА", "optician": "ОПТИКА", "florist": "ЦВЕЌАРА", "kiosk": "КИОСК"}.get(s) or ("ПРОДАВНИЦА" if s and s != "vacant" else None)
 
 
+PLACES = {"school", "kindergarten", "university", "college", "hospital", "clinic", "doctors", "post_office", "police", "embassy", "theatre", "cinema",
+          "library", "casino", "gambling", "marketplace", "townhall", "courthouse", "place_of_worship", "community_centre", "bureau_de_change",
+          "fuel", "nightclub", "arts_centre", "fire_station", "ice_cream", "language_school", "driving_school", "music_school", "vehicle_inspection"}
+
+
+def label(t):
+    """What the board over the door says: the real name if the map has one. Offices of private persons are left out."""
+    if t.get("office") in ("lawyer", "notary", "accountant", "tax_advisor") or t.get("tourism") in ("apartment", "artwork", "information") or t.get("shop") == "vacant":
+        return None
+    k = shop_kind(t)
+    big = t.get("amenity") in PLACES or t.get("tourism") in ("hotel", "hostel", "museum", "gallery", "guest_house") or t.get("leisure") in ("fitness_centre", "sports_centre", "sports_hall", "stadium") \
+        or t.get("office") in ("government", "diplomatic", "company", "telecommunication", "insurance", "educational_institution", "political_party", "ngo", "association")
+    n = (t.get("name") or t.get("name:mk") or t.get("brand") or "").split(";")[0].strip()
+    if k or big or "building" in t:
+        return n[:38] or k
+
+
+def place(x, z, t):
+    n = label(t)
+    if n and not any(s[2].lower() == n.lower() and math.hypot(s[0] - x, s[1] - z) < 70 for s in shops):
+        shops.append([r1(x), r1(z), n])
+
+
+def centre(refs):
+    p = [nodes[n][:2] for n in refs if n in nodes]
+    return sum(q[0] for q in p) / len(p), sum(q[1] for q in p) / len(p)
+
+
+def btype(t):
+    b, a, r = t.get("building"), t.get("amenity"), t.get("religion")
+    if b in ("church", "cathedral", "chapel") or a == "place_of_worship" and r == "christian":
+        return "c"
+    if b == "mosque" or a == "place_of_worship" and r == "muslim":
+        return "m"
+    return {"house": "h", "detached": "h", "terrace": "h", "apartments": "a", "garages": "g", "garage": "g"}.get(b, "")
+
+
 def building(refs, t):
     if t.get("building") in ("no", "roof", "carport") or t.get("location") == "underground" or num(t.get("min_level")):
         return
@@ -154,7 +191,10 @@ def building(refs, t):
     if p[:2] == p[-2:]:
         p = p[:-2]
     if len(p) >= 6 and any(inside(n) for n in refs):
-        builds.append([round(num(t.get("height")) or num(t.get("building:levels")) * 3.2, 1), p])
+        builds.append([round(num(t.get("height")) or num(t.get("building:levels")) * 3.2, 1), p, btype(t), t.get("addr:housenumber", "").split(";")[0][:6]])
+        x, z = centre(refs)
+        if inside(refs[0]):
+            place(x, z, t)
 
 
 def area(kind, refs):
@@ -172,7 +212,16 @@ def kind(t):
         return "p"
 
 
+for n, (x, z, t) in nodes.items():  # doors marked on the map come before the names of whole buildings
+    if inside(n) and "building" not in t:
+        place(x, z, t)
 for wid, (refs, t) in ways.items():
+    if t.get("natural") == "tree_row":
+        for a, b in zip(refs, refs[1:]):
+            if inside(a) and inside(b):
+                (ax, az), (bx, bz) = nodes[a][:2], nodes[b][:2]
+                k = max(1, round(math.hypot(bx - ax, bz - az) / 8))
+                trees += [r1(v) for i in range(k) for v in (ax + (bx - ax) * i / k, az + (bz - az) * i / k)]
     c = t.get("highway")
     closed = refs[0] == refs[-1]
     under = t.get("tunnel") in ("yes", "building_passage") and c not in DRIVE
@@ -228,11 +277,28 @@ for n, (x, z, t) in nodes.items():
             cams.append([r1(x), r1(z), {"forward": 1, "backward": -1}.get(t.get("direction"), 0)])
         if t.get("highway") == "bus_stop":
             bus.append([r1(x), r1(z)])
-        if shop_kind(t):
-            shops.append([r1(x), r1(z), shop_kind(t)])
+        if (t.get("historic") in ("memorial", "monument") or t.get("tourism") == "artwork") and t.get("name"):
+            stat.append([r1(x), r1(z), t["name"].split(";")[0][:38]])
+
+# A building without a height gets the usual height of the similar tagged buildings around it.
+def size(p):
+    return abs(sum(p[i] * p[(i + 3) % len(p)] - p[(i + 2) % len(p)] * p[i + 1] for i in range(0, len(p), 2))) / 2
+
+
+known = [(sum(b[1][::2]) / (len(b[1]) // 2), sum(b[1][1::2]) / (len(b[1]) // 2), size(b[1]), b[0]) for b in builds if b[0]]
+for b in builds:
+    a = size(b[1])
+    if not b[0] and b[2] not in ("g", "c", "m") and a > 90:
+        x, z = sum(b[1][::2]) / (len(b[1]) // 2), sum(b[1][1::2]) / (len(b[1]) // 2)
+        like = sorted((math.hypot(k[0] - x, k[1] - z), k[3]) for k in known if .5 < k[2] / a < 2)[:5]
+        like = sorted(h for d, h in like if d < 130)
+        if len(like) > 1:
+            b[0] = like[(len(like) - 1) // 2]
+    while b[-1] == "":
+        b.pop()
 
 data = {"bounds": [r1(X1), r1(Z1), r1(X2), r1(Z2)], "nodes": gnodes, "roads": roads, "restr": restr,
-        "paths": paths, "areas": areas, "builds": builds, "trees": trees, "cams": cams, "bus": bus, "shops": shops}
+        "paths": paths, "areas": areas, "builds": builds, "trees": trees, "cams": cams, "bus": bus, "shops": shops, "stat": stat}
 with open(out_file, "w", encoding="utf-8") as f:
     f.write("{\n" + ",\n".join(json.dumps(k) + ":" + json.dumps(v, ensure_ascii=False, separators=(",", ":")) for k, v in data.items()) + "\n}\n")
 print({k: len(v) for k, v in data.items()}, "signals", sum(n[2] & 1 for n in gnodes),

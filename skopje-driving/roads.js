@@ -156,11 +156,14 @@ class Streets {
     }
     return null;
   }
-  examRoute() {
+  // streets you can ask to start from
+  starts() { return [...new Set(this.edges.filter(e => e.core && e.r.n && e.r.rank >= 2 && !e.r.j && e.len > 16 && !e.sig).map(e => e.r.n))].sort((a, b) => a.localeCompare(b, 'mk')); }
+  examRoute(from) {
     const ok = this.edges.filter(e => e.core && e.r.rank >= 2 && !e.r.j && e.len > 24 && !e.sig && !e.r.b), pick = () => ok[Math.random() * ok.length | 0], calm = ok.filter(e => e.len > 46), ends = calm.length ? calm : ok; // finish well away from a junction
+    const home = from ? this.edges.filter(e => e.core && e.r.n === from && e.r.rank >= 2 && !e.r.j && e.len > 16 && !e.sig) : [];
     let best = null, score = -1e9;
     for (let i = 0; i < 40; i++) {
-      const a = pick(), b = pick(), c = ends[Math.random() * ends.length | 0], p = this.route(a, b, 1.5), q = p && this.route(b, c, 1.5); if (!q) continue;
+      const a = home.length ? home[Math.random() * home.length | 0] : pick(), b = pick(), c = ends[Math.random() * ends.length | 0], p = this.route(a, b, 1.5), q = p && this.route(b, c, 1.5); if (!q) continue;
       const path = new Path(this, p.concat(q.slice(1)));
       const uniq = new Set(path.edges).size / path.edges.length;
       const sc = -Math.abs(path.len - 2300) / 100 + Math.min(path.turns.length, 9) * 2 - path.turns.filter(t => t.sharp).length * 3 + Math.min(path.stops.filter(s => s.kind === 'sig').length, 4) * 2.5 + uniq * 20;
@@ -172,6 +175,11 @@ class Streets {
 }
 
 class Path {
+  // the street at s and the next street that meets it, for the plate on screen
+  where(s) {
+    const E = this.edges, i = this.idx(s), now = E[i].r.n; let next = ''; for (let k = i, d = this.cum[i + 1] - s; k < E.length - 1 && d < 260 && !next; k++, d += E[k].len) for (const q of this.st.nodes[E[k].b].out) if (q.r.rank > 0 && q.r.n && q.r.n !== now) { next = q.r.n; break; }
+    return [now, next];
+  }
   constructor(st, edges) {
     this.st = st; this.edges = edges; this.set = new Set(edges); this.cum = [0];
     for (const e of edges) this.cum.push(this.cum[this.cum.length - 1] + e.len);

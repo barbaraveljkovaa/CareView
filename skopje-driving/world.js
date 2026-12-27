@@ -32,11 +32,22 @@ class Flat {
 // Upright textured boards, merged by material: signs, shop names, traffic light lamps
 class Boards {
   constructor() { this.m = new Map(); }
-  add(mat, x, y, z, nx, nz, w, h) { // (nx,nz) is where the board faces
+  add(mat, x, y, z, nx, nz, w, h, uv = [0, 0, 1, 1]) { // (nx,nz) is where the board faces
     if (!this.m.has(mat)) this.m.set(mat, {p: [], n: [], u: []}); const o = this.m.get(mat), sx = nz * w / 2, sz = -nx * w / 2, q = [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]];
-    for (const [a, b] of q) { o.p.push(x + sx * a, y + b * h / 2, z + sz * a); o.n.push(nx, 0, nz); o.u.push((a + 1) / 2, (b + 1) / 2); }
+    for (const [a, b] of q) { o.p.push(x + sx * a, y + b * h / 2, z + sz * a); o.n.push(nx, 0, nz); o.u.push(a < 0 ? uv[0] : uv[2], b < 0 ? uv[1] : uv[3]); }
   }
   into(scene) { for (const [mat, o] of this.m) { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(o.n, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(o.u, 2)); const m = new THREE.Mesh(g, mat); m.frustumCulled = false; scene.add(m); } }
+}
+// Written boards share a few large pictures, so hundreds of real names cost only a few draws
+class Names {
+  constructor(boards) { this.b = boards; this.pages = []; this.at = new Map(); }
+  page() { const c = document.createElement('canvas'), k = matchMedia('(pointer:coarse)').matches ? .5 : 1; c.width = c.height = 2048 * k; c.getContext('2d').scale(k, k); const t = new THREE.CanvasTexture(c); t.anisotropy = 8; t.encoding = THREE.sRGBEncoding; const p = {c: c.getContext('2d'), t, x: 0, y: 0, m: new THREE.MeshLambertMaterial({map: t, emissiveMap: t, emissive: 0xffffff, emissiveIntensity: .1})}; this.pages.push(p); return p; }
+  cell(text, bg, fg) {
+    const k = bg + text; if (this.at.has(k)) return this.at.get(k); let p = this.pages[this.pages.length - 1] || this.page(); const font = `700 42px ${FONT}`; p.c.font = font; const w = Math.min(700, Math.ceil(p.c.measureText(text).width) + 28);
+    if (p.x + w > 2048) { p.x = 0; p.y += 64; } if (p.y + 64 > 2048) { p = this.page(); p.c.font = font; } const c = p.c, x = p.x, y = p.y; c.fillStyle = bg; c.fillRect(x, y, w, 64); c.strokeStyle = fg; c.globalAlpha = .55; c.lineWidth = 2; c.strokeRect(x + 5, y + 5, w - 10, 54); c.globalAlpha = 1; c.fillStyle = fg; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(text, x + w / 2, y + 34, w - 20); p.x += w + 2;
+    const q = {m: p.m, uv: [(x + 1) / 2048, 1 - (y + 63) / 2048, (x + w - 1) / 2048, 1 - (y + 1) / 2048], r: w / 64}; this.at.set(k, q); return q;
+  }
+  put(text, bg, fg, x, y, z, nx, nz, h, max = 99) { const q = this.cell(text, bg, fg), w = Math.min(max, h * q.r); this.b.add(q.m, x, y, z, nx, nz, w, w / q.r, q.uv); return w; }
 }
 // Many copies of one shape, split into 160 m blocks so that far or hidden blocks cost nothing.
 // items: [x, y, z, angle, sx, sy, sz, colour?]; far is how many metres away they still show
@@ -90,8 +101,8 @@ function shopfront() {
 
 class World {
   constructor(map, st) {
-    BLOCKS.length = 0; this.map = map; this.st = st; this.scene = new THREE.Group(); this.hash = new Map(); this.phash = new Map(); this.boards = new Boards(); this.poles = []; this.backs = []; this.glow = [];
-    this.flats(); this.buildings(); this.parked(); this.trees(); this.lampsAndStops(); this.signals(); this.signs(); this.vodno();
+    BLOCKS.length = 0; this.map = map; this.st = st; this.scene = new THREE.Group(); this.hash = new Map(); this.phash = new Map(); this.boards = new Boards(); this.names = new Names(this.boards); this.poles = []; this.backs = []; this.glow = [];
+    this.flats(); this.buildings(); this.parked(); this.trees(); this.lampsAndStops(); this.signals(); this.signs(); this.streetNames(); this.statues(); this.vodno();
     copies(this.scene, new THREE.CylinderGeometry(.035, .035, 1, 6), lam(0x8b939a), this.poles); copies(this.scene, new THREE.CircleGeometry(.44, 12), lam(0x858c92), this.backs, false); this.boards.into(this.scene);
   }
   flats() {
@@ -137,28 +148,33 @@ class World {
   buildings() {
     const walls = [facade(0), facade(1), facade(2)], shop = shopfront(), roofM = new THREE.MeshLambertMaterial({vertexColors: true}); this.lit = [...walls, shop];
     const pal = [0xe5d8bf, 0xd6c19d, 0xefe9dc, 0xc7b18f, 0xd2d2cc, 0xdcb890, 0xb8bfc2, 0xe8cfab, 0xc98f6f, 0xdfd9a8].map(lin), tile = lin(0x8b4a36), flat = lin(0x8f8b83);
-    const cells = new Map(), shops = this.map.shops || [], sg = new Map(); shops.forEach(s => { const k = Math.floor(s[0] / 60) + ',' + Math.floor(s[1] / 60); if (!sg.has(k)) sg.set(k, []); sg.get(k).push(s); }); this.polys = []; const used = new Set();
-    this.map.builds.forEach(([h, f], id) => {
+    const cells = new Map(), shops = this.map.shops || [], sg = new Map(); shops.forEach(s => { const k = Math.floor(s[0] / 60) + ',' + Math.floor(s[1] / 60); if (!sg.has(k)) sg.set(k, []); sg.get(k).push(s); }); this.polys = []; const used = new Set(), taken = new Map();
+    const dome = [], drum = [], cross = [], minaret = [], cone = [], F2 = (x, z, nx, nz) => [4, 8, 12, 17].some(d => this.st.onRoad(x + nx * d, z + nz * d, 0));
+    this.map.builds.forEach(([h, f, kind = '', no = ''], id) => {
       const p = pairs(f); let a = areaOf(p); if (Math.abs(a) < 12) return; if (a < 0) p.reverse(); a = Math.abs(a);
-      if (!h) h = a < 60 ? 3 : a < 180 ? 3.2 * (2 + (rnd(id) * 2 | 0)) : a < 700 ? 3.2 * (3 + (rnd(id) * 3 | 0)) : 3.2 * (3 + (rnd(id) * 2 | 0));
-      const cx = p.reduce((s, q) => s + q[0], 0) / p.length, cz = p.reduce((s, q) => s + q[1], 0) / p.length, k = Math.floor(cx / 250) + ',' + Math.floor(cz / 250), style = h > 24 ? (rnd(id + .8) < .7 ? 1 : 2) : a > 900 ? (rnd(id + .8) < .5 ? 2 : 0) : rnd(id + .8) < .45 ? 1 : 0;
-      if (!cells.has(k)) cells.set(k, [0, 1, 2, 3, 4].map(() => ({p: [], n: [], u: [], c: []}))); const C = cells.get(k), col = pal[rnd(id + .5) * pal.length | 0], fl = Math.max(1, Math.round(h / 3.2)), v = .86 + rnd(id + .2) * .2;
+      if (!h) h = kind === 'g' ? 2.6 : kind === 'c' || kind === 'm' ? 7 : kind === 'h' ? 6.4 : a < 60 ? 3 : a < 180 ? 3.2 * (2 + (rnd(id) * 2 | 0)) : a < 700 ? 3.2 * (3 + (rnd(id) * 3 | 0)) : 3.2 * (3 + (rnd(id) * 2 | 0));
+      const cx = p.reduce((s, q) => s + q[0], 0) / p.length, cz = p.reduce((s, q) => s + q[1], 0) / p.length, k = Math.floor(cx / 250) + ',' + Math.floor(cz / 250), holy = kind === 'c' || kind === 'm', style = kind === 'h' ? 0 : kind === 'a' ? 1 : h > 24 ? (rnd(id + .8) < .7 ? 1 : 2) : a > 900 ? (rnd(id + .8) < .5 ? 2 : 0) : rnd(id + .8) < .45 ? 1 : 0;
+      if (!cells.has(k)) cells.set(k, [0, 1, 2, 3, 4].map(() => ({p: [], n: [], u: [], c: []}))); const C = cells.get(k), col = holy ? pal[2] : pal[rnd(id + .5) * pal.length | 0], fl = Math.max(1, Math.round(h / 3.2)), v = .86 + rnd(id + .2) * .2;
       const near = []; for (let gx = -1; gx < 2; gx++) for (let gz = -1; gz < 2; gz++) for (const s of sg.get((Math.floor(cx / 60) + gx) + ',' + (Math.floor(cz / 60) + gz)) || []) if (!used.has(s)) near.push(s);
       const mine = near.filter(s => within(p, s[0], s[1]) || p.some((q, i) => { const r = p[(i + 1) % p.length], l2 = (r[0] - q[0]) ** 2 + (r[1] - q[1]) ** 2, t = clamp(((s[0] - q[0]) * (r[0] - q[0]) + (s[1] - q[1]) * (r[1] - q[1])) / (l2 || 1), 0, 1); return Math.hypot(s[0] - q[0] - (r[0] - q[0]) * t, s[1] - q[1] - (r[1] - q[1]) * t) < 4; })); mine.forEach(s => used.add(s));
-      const wall = (S, ax, az, bx, bz, y0, y1, u0, u1, v0, v1, nx, nz, c) => { for (const [x, y, z, U, V] of [[ax, y0, az, u0, v0], [ax, y1, az, u0, v1], [bx, y1, bz, u1, v1], [ax, y0, az, u0, v0], [bx, y1, bz, u1, v1], [bx, y0, bz, u1, v0]]) { S.p.push(x, y, z); S.n.push(nx, 0, nz); S.u.push(U, V); S.c.push(c.r * v, c.g * v, c.b * v); } };
-      const g = mine.length && fl > 1 ? 3.6 : 0; const E = [];
+      const wall = (S, ax, az, bx, bz, y0, y1, u0, u1, v0, v1, nx, nz, c) => { for (const [x, y, z, U, V] of [[ax, y0, az, u0, v0], [ax, y1, az, u0, v1], [bx, y1, bz, u1, v1], [ax, y0, az, u0, v0], [bx, y1, bz, u1, v1], [bx, y0, bz, u1, v0]]) { S.p.push(x, y, z); S.n.push(nx, 0, nz); S.u.push(U, V); const s = y < .01 ? v * .66 : v; S.c.push(c.r * s, c.g * s, c.b * s); } };
+      const g = mine.length && fl > 1 && !holy && kind !== 'h' ? 3.6 : 0; const E = [];
       for (let i = 0; i < p.length; i++) {
         const [ax, az] = p[i], [bx, bz] = p[(i + 1) % p.length], len = Math.hypot(bx - ax, bz - az); if (len < .05) continue; const nx = (bz - az) / len, nz = -(bx - ax) / len, u = len < 2 ? 0 : Math.max(1, Math.round(len / 3.1)), o = rnd(id * 3 + i) * 4 | 0; E.push([ax, az, bx, bz, len, nx, nz]);
         if (g) wall(C[3], ax, az, bx, bz, 0, g, o / 8, (o + Math.max(u, .05)) / 8, 0, 1, nx, nz, col);
-        wall(C[style], ax, az, bx, bz, g, h, o / 4, (o + u) / 4, 0, Math.max(1, Math.round((h - g) / 3.2)) / 4, nx, nz, col); if (fl > 2) wall(C[4], ax + nx * .12, az + nz * .12, bx + nx * .12, bz + nz * .12, h - .45, h + .5, 0, 0, 0, 0, nx, nz, col);
+        wall(C[holy || kind === 'g' ? 4 : style], ax, az, bx, bz, g, h, o / 4, (o + u) / 4, 0, Math.max(1, Math.round((h - g) / 3.2)) / 4, nx, nz, col); if (fl > 2) wall(C[4], ax + nx * .12, az + nz * .12, bx + nx * .12, bz + nz * .12, h - .45, h + .5, 0, 0, 0, 0, nx, nz, col);
       }
-      for (const s of mine) { let b = null, bd = 1e9; for (const q of E) { if (q[4] < 3.4) continue; const t = clamp(((s[0] - q[0]) * (q[2] - q[0]) + (s[1] - q[1]) * (q[3] - q[1])) / q[4] ** 2, 1.7 / q[4], 1 - 1.7 / q[4]), x = q[0] + (q[2] - q[0]) * t, z = q[1] + (q[3] - q[1]) * t, d = Math.hypot(s[0] - x, s[1] - z); if (d < bd) { bd = d; b = [x, z, q[5], q[6]]; } } if (b && bd < 14) this.boards.add(Signs.shop(s[2]), b[0] + b[2] * .16, 3.25, b[1] + b[3] * .16, b[2], b[3], 3.2, .6); }
-      const rc = a < 260 && h < 12 ? tile : flat, pitched = rc === tile && p.length <= 8, S = C[4], put = (A, B, D, n) => { for (const q of [A, B, D]) { S.p.push(...q); S.n.push(...n); S.u.push(0, 0); S.c.push(rc.r * v, rc.g * v, rc.b * v); } };
+      for (const s of mine) { let b = null, bd = 1e9; for (const q of E) { if (q[4] < 3.4) continue; const t = clamp(((s[0] - q[0]) * (q[2] - q[0]) + (s[1] - q[1]) * (q[3] - q[1])) / q[4] ** 2, 1.7 / q[4], 1 - 1.7 / q[4]), x = q[0] + (q[2] - q[0]) * t, z = q[1] + (q[3] - q[1]) * t, d = Math.hypot(s[0] - x, s[1] - z) + (F2(x, z, q[5], q[6]) ? 0 : 7); if (d < bd) { bd = d; b = [x, z, q[5], q[6], q[4]]; } } if (!b || bd > 24) continue; this.nnames = (this.nnames || 0) + 1; const [bg, fg] = Signs.shopColour(s[2]), key = Math.round(b[0] / 3) + ',' + Math.round(b[1] / 3); let y = Math.min(3.25, h - .4), n = taken.get(key) || 0; taken.set(key, n + 1); if (n > 2) continue; this.names.put(s[2], bg, fg, b[0] + b[2] * .16, y + n * .72, b[1] + b[3] * .16, b[2], b[3], .68, Math.max(2.4, b[4] - .4)); }
+      if (no) { const q = E.filter(q => q[4] > 2.5).find(q => F2((q[0] + q[2]) / 2, (q[1] + q[3]) / 2, q[5], q[6])); if (q) { const t = .7 / q[4]; this.names.put(no, '#0b4ea2', '#fff', q[0] + (q[2] - q[0]) * t + q[5] * .1, 2.3, q[1] + (q[3] - q[1]) * t + q[6] * .1, q[5], q[6], .36); } }
+      if (holy && a > 60 && within(p, cx, cz)) { const R = Math.min(5, Math.sqrt(a) * .24); drum.push([cx, h + 1, cz, 0, R, 2, R]); dome.push([cx, h + 2, cz, 0, R, R * 1.05, R]); if (kind === 'c') cross.push([cx, h + 2 + R * 1.05, cz]); else { const q = E.reduce((a, b) => a[4] > b[4] ? a : b), x = q[0] + q[5] * 1.2, z = q[1] + q[6] * 1.2; minaret.push([x, 12, z]); cone.push([x, 26, z]); } }
+      const rc = kind === 'h' || !holy && kind !== 'g' && a < 260 && h < 12 ? tile : flat, pitched = rc === tile && p.length <= 8, S = C[4], put = (A, B, D, n) => { for (const q of [A, B, D]) { S.p.push(...q); S.n.push(...n); S.u.push(0, 0); S.c.push(rc.r * v, rc.g * v, rc.b * v); } };
       if (pitched && within(p, cx, cz)) { const rh = Math.min(2.6, Math.sqrt(a) * .17); for (const [ax, az, bx, bz, , nx, nz] of E) { const d = Math.abs((cx - ax) * nx + (cz - az) * nz) || 1, l = Math.hypot(rh, d); put([ax + nx * .35, h - .1, az + nz * .35], [cx, h + rh, cz], [bx + nx * .35, h - .1, bz + nz * .35], [nx * rh / l, d / l, nz * rh / l]); } }
       else for (const t of THREE.ShapeUtils.triangulateShape(p.map(q => new THREE.Vector2(q[0], q[1])), [])) { let [A, B, D] = t.map(i => p[i]); if ((B[1] - A[1]) * (D[0] - A[0]) - (B[0] - A[0]) * (D[1] - A[1]) < 0) [B, D] = [D, B]; put([A[0], h, A[1]], [B[0], h, B[1]], [D[0], h, D[1]], [0, 1, 0]); }
       this.polys.push(p); const xs = p.map(q => q[0]), zs = p.map(q => q[1]);
       for (let gx = Math.floor(Math.min(...xs) / 30); gx <= Math.floor(Math.max(...xs) / 30); gx++) for (let gz = Math.floor(Math.min(...zs) / 30); gz <= Math.floor(Math.max(...zs) / 30); gz++) { const q = gx + ',' + gz; if (!this.hash.has(q)) this.hash.set(q, []); this.hash.get(q).push(p); }
     });
+    const stone = lam(0xe6dfd0), lead = lam(0x6f8584), up = new THREE.SphereGeometry(1, 20, 10, 0, 6.2832, 0, Math.PI / 2), X = fuse([[new THREE.BoxGeometry(.14, 1.9, .14), 0xd9b64a, 0, .95], [new THREE.BoxGeometry(.95, .14, .14), 0xd9b64a, 0, 1.3]]);
+    copies(this.scene, new THREE.CylinderGeometry(1, 1, 1, 20), stone, drum); copies(this.scene, up, lead, dome); copies(this.scene, X, new THREE.MeshLambertMaterial({vertexColors: true}), cross); copies(this.scene, new THREE.CylinderGeometry(.75, .95, 24, 12), stone, minaret); copies(this.scene, new THREE.ConeGeometry(1, 5, 12), lead, cone);
     const F = (a, n) => new THREE.Float32BufferAttribute(a, n);
     for (const C of cells.values()) C.forEach((o, i) => { if (!o.p.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', F(o.p, 3)); g.setAttribute('normal', F(o.n, 3)); g.setAttribute('uv', F(o.u, 2)); g.setAttribute('color', F(o.c, 3)); const m = new THREE.Mesh(g, [...walls, shop, roofM][i]); m.castShadow = m.receiveShadow = true; this.scene.add(m); });
   }
@@ -232,6 +248,22 @@ class World {
     const set = (m, c) => m.color.setHex(c); for (const {c, g, m} of this.lamps.values()) { const s = this.st.state(c, g, t); set(m[0], s === 0 ? 0x25ff8a : 0x0a2a18); set(m[1], s === 1 || s === 3 ? 0xffb814 : 0x33270a); set(m[2], s >= 2 ? 0xff2a1e : 0x350d0a); }
     for (const {c, g, m} of this.pedLamps.values()) { const w = this.st.walk(c, g, t); set(m[0], w ? 0x25ff8a : 0x0a2a18); set(m[1], w ? 0x350d0a : 0xff2a1e); }
   }
+  // A blue plate with the name of each street, where it leaves a junction. It lies along the street it names.
+  streetNames() {
+    const {st} = this, seen = []; this.nplates = 0;
+    for (const e of st.edges) {
+      if (!e.r.n || e.r.rank <= 0 || e.len < 9) continue; const n = st.nodes[e.a]; if (n.main.size < 3 && ![...n.out, ...n.inn].some(q => q.r.rank > 0 && q.r.n !== e.r.n)) continue;
+      if (seen.some(q => q[2] === e.r.n && Math.hypot(q[0] - n.x, q[1] - n.z) < 32)) continue;
+      find: for (const s of [n.w / 2 + 2, n.w / 2 + 4]) for (const sd of [1, -1]) for (const k of [1.3, 2.2]) { const w = (e.r.width / 2 + e.pad + k) * sd, x = n.x + e.dx * s - e.dz * w, z = n.z + e.dz * s + e.dx * w; if (st.onRoad(x, z, .3) || this.hit(x, z)) continue;
+        for (const f of [1, -1]) this.names.put(e.r.n, '#0b4ea2', '#fff', x - e.dz * .05 * f, 3, z + e.dx * .05 * f, -e.dz * f, e.dx * f, .44, 4.6); this.poles.push([x, 1.6, z, 0, 1, 3.2, 1]); seen.push([n.x, n.z, e.r.n]); this.nplates++; break find; }
+    }
+  }
+  // Monuments stand where the map has them; the figure itself is a plain stand-in
+  statues() {
+    const base = [], fig = [], G = fuse([[new THREE.CylinderGeometry(.24, .34, 1.5, 8), 0x4d4a3a, 0, .75], [new THREE.SphereGeometry(.19, 10, 8), 0x4d4a3a, 0, 1.72], [new THREE.BoxGeometry(.8, .3, .32), 0x4d4a3a, 0, 1.36]]);
+    for (const [x, z, t] of this.map.stat || []) { if (this.st.onRoad(x, z, 1) || this.hit(x, z)) continue; base.push([x, .9, z, 0, 1.3, 1.8, 1.3]); fig.push([x, 1.8, z, 0, 1.3, 1.3, 1.3]); for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) this.names.put(t, '#3a352b', '#e8d9a8', x + nx * .67, 1.3, z + nz * .67, nx, nz, .2, 1.2); }
+    copies(this.scene, new THREE.BoxGeometry(1, 1, 1), lam(0xa9a294), base); copies(this.scene, G, new THREE.MeshLambertMaterial({vertexColors: true}), fig);
+  }
   // Mount Vodno with the Millennium Cross, south of the city
   vodno() {
     const v = [], c = [], n = [], H = x => 330 * Math.exp(-(((x + 500) / 2100) ** 2)) + 130 * Math.exp(-(((x - 2600) / 1200) ** 2)) + 18 * Math.sin(x / 210) + 10 * Math.sin(x / 83) + 40, lo = lin(0x55704f), hi = lin(0x6f8a72);
@@ -265,7 +297,7 @@ class Daylight {
     for (let i = 0; i < a.position.count; i++) { const y = a.position.getY(i) / 7000, s = Math.max(0, (a.position.getX(i) * D.x + a.position.getY(i) * D.y + a.position.getZ(i) * D.z) / 7000); k.copy(hor).lerp(top, clamp(Math.pow(Math.max(0, y), .55) * 1.15, 0, 1)); const g = day * (Math.pow(s, 40) * .5 + Math.pow(s, 6) * .12); a.color.setXYZ(i, k.r + g, k.g + g * .88, k.b + g * .7); } a.color.needsUpdate = true;
     this.scene.fog.color.copy(Daylight.shown(hor)); this.disc.position.copy(D).multiplyScalar(6500); this.disc.lookAt(0, 0, 0); this.disc.visible = el > -1; this.disc.material.color.set(0xffffff).lerp(lin(0xffb060), low).multiplyScalar(2.5); this.clouds.material.color.copy(hor).lerp(new THREE.Color(1, 1, 1), day * .8); this.clouds.material.opacity = .25 + day * .6;
     this.sun.color.copy(lin(0xfff3df)).lerp(lin(0xffb877), low * .8); this.sun.intensity = day * (2.6 - low * .5) + this.night * .12; this.hemi.color.copy(lin(0x566a92)).lerp(lin(0xcfe2f5), day); this.hemi.groundColor.copy(lin(0x4a4338)).lerp(lin(0xa89a80), day); this.hemi.intensity = 1.1 + .2 * day;
-    if (world) { const n = this.night; world.lit.forEach((m, i) => { m.emissiveIntensity = n * (i === 3 ? 1 : .75); }); world.lampM.color.copy(lin(0xb9bdbe).multiplyScalar(day)).lerp(new THREE.Color(5, 3.8, 2.2), n); for (const m of world.pools) m.userData.on = n > .02; world.poolM.opacity = n * .95; world.crossM.color.setScalar(mix(.75, 2, n)); for (const m of Signs.cache.values()) if (m.isMeshLambertMaterial) m.emissiveIntensity = .08 + n * .3; }
+    if (world) { const n = this.night; world.lit.forEach((m, i) => { m.emissiveIntensity = n * (i === 3 ? 1 : .75); }); world.lampM.color.copy(lin(0xb9bdbe).multiplyScalar(day)).lerp(new THREE.Color(5, 3.8, 2.2), n); for (const m of world.pools) m.userData.on = n > .02; world.poolM.opacity = n * .95; world.crossM.color.setScalar(mix(.75, 2, n)); for (const p of world.names.pages) p.m.emissiveIntensity = .08 + n * .4; for (const m of Signs.cache.values()) if (m.isMeshLambertMaterial) m.emissiveIntensity = .08 + n * .3; }
   }
   follow(x, z, cam) { this.sun.target.position.set(x, 0, z); this.sun.position.copy(this.dir).multiplyScalar(320).add(this.sun.target.position); this.dome.position.copy(cam); }
 }
@@ -273,7 +305,7 @@ class Daylight {
 // ---- signs -------------------------------------------------------------------------------
 const Signs = {
   cache: new Map(),
-  shop(t) { const k = 'shop' + t; if (!this.cache.has(k)) { let h = 0; for (const c of t) h += c.charCodeAt(0); const [b, f] = [['#7d1f24', '#fff'], ['#1f4d3a', '#f4e9c8'], ['#222b38', '#ffd56a'], ['#f1ece0', '#2a2a2a'], ['#24538c', '#fff']][h % 5]; const T = canvasTex(512, 96, c => { c.fillStyle = b; c.fillRect(0, 0, 512, 96); c.fillStyle = f; c.font = `700 62px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(t, 256, 51, 480); }); this.cache.set(k, new THREE.MeshLambertMaterial({map: T, emissiveMap: T, emissive: 0xffffff, emissiveIntensity: 0})); } return this.cache.get(k); },
+  shopColour(t) { let h = 0; for (const c of t) h = h * 31 + c.charCodeAt(0) | 0; return [['#7d1f24', '#fff'], ['#1f4d3a', '#f4e9c8'], ['#222b38', '#ffd56a'], ['#f1ece0', '#2a2a2a'], ['#24538c', '#fff'], ['#e8e6e0', '#a3202a']][Math.abs(h) % 6]; },
   mat(kind, v = '') {
     const key = kind + v; if (this.cache.has(key)) return this.cache.get(key);
     const T = canvasTex(256, 256, c => {

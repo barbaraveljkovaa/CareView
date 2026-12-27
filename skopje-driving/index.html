@@ -10,6 +10,7 @@
 
 <section id="hud" hidden>
   <div id="top">
+    <div id="where"><b id="street"></b><span id="cross"></span></div>
     <div id="voice" role="status"><b>Комисија</b><span id="line"></span></div>
     <div id="nav"><svg id="arrow" viewBox="0 0 48 48" aria-hidden="true"><path/></svg><div><b id="dist"></b><span id="say"></span></div></div>
     <div id="toasts" role="status"></div>
@@ -38,6 +39,7 @@
     <p id="intro">Градско возење со комисија, по вистинските улици. Нема мапа и нема стрелки: слушаш каде да свртиш и ги читаш знаците.</p>
     <form id="opts">
       <fieldset><legend>Каде</legend><label><input type="radio" name="area" id="a1" value="debar" checked><span>Дебар Маало</span></label><label><input type="radio" name="area" id="a2" value="aerodrom"><span>Аеродром</span></label><label><input type="radio" name="area" id="a3" value="centar"><span>Центар</span></label></fieldset>
+      <div class="field"><label for="from">Од која улица тргнуваш</label><select id="from" name="from"><option value="">Комисијата избира</option></select></div>
       <fieldset><legend>Кога</legend><label><input type="radio" name="hour" id="h0" value="now"><span>Сега</span></label><label><input type="radio" name="hour" id="h1" value="8"><span>8:00</span></label><label><input type="radio" name="hour" id="h2" value="12" checked><span>12:00</span></label><label><input type="radio" name="hour" id="h3" value="13"><span>13:00</span></label><label><input type="radio" name="hour" id="h4" value="16.5"><span>16:30</span></label><label><input type="radio" name="hour" id="h5" value="21"><span>21:00</span></label></fieldset>
       <fieldset><legend>Менувач</legend><label><input type="radio" name="gear" id="g1" value="man" checked><span>Рачен со куплунг</span></label><label><input type="radio" name="gear" id="g2" value="semi"><span>Рачен, куплунгот сам</span></label><label><input type="radio" name="gear" id="g3" value="auto"><span>Автоматик</span></label></fieldset>
     </form>
@@ -55,7 +57,7 @@
       </dl></details>
     <details><summary>Бодување и што е вистинско</summary>
       <p>Паѓаш со 15 казнени поени. Црвено светло или судир го прекинува испитот. Грешките ги дознаваш на крајот. Ова бодување е на играта, не е официјално на МВР.</p>
-      <p>Од мапата се улиците, зградите, семафорите, пешачките, постојките, радарите и внесените ограничувања. Тајмингот на семафорите, дел од знаците за предимство, висините на зградите и паркираните возила се проценети. Гласот на комисијата е компјутерски.</p>
+      <p>Од мапата се улиците и нивните имиња, зградите и куќните броеви, имињата на локалите и установите, семафорите, пешачките, постојките, радарите и внесените ограничувања. Тајмингот на семафорите, дел од знаците за предимство, фасадите, висините на дел од зградите, спомениците и паркираните возила се проценети. Гласот на комисијата е компјутерски.</p>
       <p>Мапа: <a id="osm" href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a></p></details>
   </div>
 </section>
@@ -69,7 +71,7 @@
   </div>
 </section>
 
-<section id="pause" class="sheet" hidden><div class="card"><h1>Пауза</h1>
+<section id="pause" class="sheet" hidden><div class="card"><h1>Пауза</h1><canvas id="spot" aria-label="Мапа со местото каде што си"></canvas>
   <div class="row"><button id="resume" class="main">Продолжи</button><button id="reset">Врати ме на патот</button><button id="quit">Прекини</button></div></div></section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
